@@ -15,6 +15,11 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `byob.magnetron`: the analytic plasma potential in front of a DC magnetron target of Costin
+  and Minea, Sci. Rep. 13, 15883 (2023): a parabolic cathode sheath whose Child-Langmuir thickness
+  follows the erosion profile, joined to a power-law ionization region. `MagnetronPotential`
+  gives the sheath thickness, the potential and the axial field on circular and rectangular
+  targets; example 12 draws the map of the paper's Fig. 3.
 - A live demo in the docs (Getting started, Live demo): the sheath and presheath in front of a
   floating or biased wall, computed with `Background.build` and `Background.evaluate` in the
   reader's browser with Pyodide, with sliders for the density, the electron temperature, the ion

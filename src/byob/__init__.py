@@ -6,12 +6,14 @@ import scope_profiler as sp
 
 from byob._profiling import PROFILE_TAGS
 from byob.background import Background, FieldProfile
+from byob.magnetron import MagnetronPotential
 from byob.probes import Probe, UniformGrid, fill_probes
 from byob.sheath import Wall, debye_length, sheath_drop, sheath_width
 
 __all__ = [
     "Background",
     "FieldProfile",
+    "MagnetronPotential",
     "Probe",
     "UniformGrid",
     "Wall",

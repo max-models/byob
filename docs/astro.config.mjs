@@ -17,6 +17,7 @@ export default defineDocs({
 			'byob.probes': 'Probe interpolation',
 			'byob.sheath': 'Sheath and presheath',
 			'byob.background': 'Background',
+			'byob.magnetron': 'Magnetron potential',
 		},
 	},
 	nav: [
