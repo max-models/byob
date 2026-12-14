@@ -48,18 +48,10 @@ make install    # uv sync --extra dev, plus the pre-commit hooks
 uv run byob
 ```
 
-Or create and activate a Python environment (3.10 or newer):
+Install the code and requirements with uv:
 
 ``` bash
-python -m venv env
-source env/bin/activate
-pip install --upgrade pip
-```
-
-Install the code and requirements with pip:
-
-``` bash
-pip install -e .
+uv sync
 ```
 
 Run the code with:
@@ -72,7 +64,7 @@ The `test`, `docs` and `dev` extras install the test runner, the
 documentation tooling and the linters:
 
 ``` bash
-pip install -e ".[dev]"
+uv sync --extra dev
 ```
 
 ## Development

@@ -3,18 +3,10 @@ title: Installation
 description: Create a Python environment and install byob.
 ---
 
-Create and activate a Python environment:
+Install the package and its requirements with uv:
 
 ```bash
-python -m venv env
-source env/bin/activate
-pip install --upgrade pip
-```
-
-Install the package and its requirements with pip:
-
-```bash
-pip install -e .
+uv sync
 ```
 
 Run the code with:
@@ -32,5 +24,5 @@ byob
 | `dev`  | formatters and linters, plus the `test` and `docs` extras |
 
 ```bash
-pip install -e ".[dev]"
+uv sync --extra dev
 ```
