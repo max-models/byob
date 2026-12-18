@@ -48,8 +48,8 @@ class Probe:
 class UniformGrid:
     """Nodes of a uniform tensor grid; the first and last node lie on the bounds.
 
-    `from_simgeometry` takes the bounds and node counts of a
-    `simgeometry.grid.Grid`.
+    `from_grid` takes the bounds and node counts of a
+    `mpiarray.grid.Grid` (or anything with those three attributes).
     """
 
     lower_bound: tuple[float, ...]
@@ -57,7 +57,7 @@ class UniformGrid:
     num_gridpoints: tuple[int, ...]
 
     @classmethod
-    def from_simgeometry(cls, grid) -> UniformGrid:
+    def from_grid(cls, grid) -> UniformGrid:
         """Return the uniform grid with the bounds and node counts of ``grid``."""
         return cls(
             tuple(float(v) for v in grid.lower_bound),

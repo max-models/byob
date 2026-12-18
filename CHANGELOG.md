@@ -5,6 +5,11 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `UniformGrid.from_simgeometry` is now `UniformGrid.from_grid`: the grid moved from simgeometry
+  to mpiarray (`mpiarray.grid.Grid`).
+
 ### Fixed
 
 - The docstrings use code spans instead of reST `:func:` roles, which the API pages show as
