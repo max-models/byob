@@ -127,11 +127,11 @@ def test_fill_probes_rejects_bad_probes():
         Background.build(GRID, uniform_probes()[:2])
 
 
-def test_uniform_grid_from_simgeometry():
+def test_uniform_grid_from_grid():
     class Grid:
         lower_bound, upper_bound, num_gridpoints = (0, 0), (0.1, 0.05), (41, 21)
 
-    grid = UniformGrid.from_simgeometry(Grid())
+    grid = UniformGrid.from_grid(Grid())
     assert grid == GRID
     assert grid.ndim == 2
 
