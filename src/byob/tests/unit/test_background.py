@@ -2,9 +2,11 @@ import math
 
 import numpy as np
 import pytest
+import scipy.sparse.linalg
 from plasmacoll.constants import ELECTRON_MASS, PROTON_MASS
 
 from byob import Background, Probe, UniformGrid, Wall, fill_probes, sheath_drop
+from byob.probes import _graph_laplacian
 from byob.sheath import PlasmaState
 
 
@@ -61,6 +63,214 @@ def test_fill_probes_unreached_region_is_nan():
     values = fill_probes(GRID, [Probe("density", (0.01, 0.01), 1e17)], solid=solid)
     assert np.all(np.isnan(values[21:]))
     assert np.allclose(values[:20], 1e17)
+
+
+@pytest.fixture
+def factorizations(monkeypatch):
+    """The sizes of the matrices that are factorized."""
+    sizes, splu = [], scipy.sparse.linalg.splu
+
+    def counted(a, **kwargs):
+        sizes.append(a.shape[0])
+        return splu(a, **kwargs)
+
+    monkeypatch.setattr(scipy.sparse.linalg, "splu", counted)
+    return sizes
+
+
+def probes_at(quantity, positions, values):
+    return [Probe(quantity, p, v) for p, v in zip(positions, values, strict=True)]
+
+
+def test_one_probe_node_gives_an_exactly_uniform_field(factorizations):
+    probes = [Probe("density", (0.03, 0.02), v) for v in (3e16, 1e17)]
+    values = fill_probes(GRID, probes)  # the later of two on one node wins
+    assert np.ptp(values) == 0.0
+    assert values[0, 0] == pytest.approx(1e17)
+    assert factorizations == []
+
+
+def test_every_node_a_probe_needs_no_solve(factorizations):
+    grid = UniformGrid((0.0, 0.0), (1.0, 1.0), (2, 2))
+    positions = [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (1.0, 1.0)]
+    values = fill_probes(grid, probes_at("q", positions, [1.0, 2.0, 3.0, 4.0]))
+    assert np.allclose(values, [[1.0, 2.0], [3.0, 4.0]])
+    assert factorizations == []
+
+
+def test_build_factorizes_once_per_set_of_probe_nodes(factorizations):
+    here = [(0.02, 0.02), (0.08, 0.03), (0.05, 0.04)]
+    there = [(0.01, 0.01), (0.09, 0.03)]
+    density = probes_at("density", here, [1e16, 1e18, 1e17])
+    te = probes_at("electron_temperature", here, [2.0, 5.0, 3.0])
+    ti = probes_at("ion_temperature", here, [0.5, 1.0, 0.2])
+    shared = Background.build(GRID, density + te + ti).bulk
+    assert len(factorizations) == 1
+    Background.build(GRID, density + te + ti)
+    assert len(factorizations) == 2  # nothing kept between two builds
+
+    factorizations.clear()
+    moved = probes_at("electron_temperature", there, [2.0, 5.0])
+    bulk = Background.build(GRID, density + moved + ti).bulk
+    assert len(factorizations) == 2
+    assert np.array_equal(bulk["ion_temperature"], shared["ion_temperature"])
+    assert np.array_equal(bulk["electron_temperature"], fill_probes(GRID, moved))
+    assert list(bulk)[:3] == ["density", "electron_temperature", "ion_temperature"]
+
+
+@pytest.mark.parametrize("method", ["biharmonic", "harmonic"])
+def test_fill_agrees_with_a_general_sparse_solve(method):
+    """Two regions with several probes, one with one and one without, by ``spsolve``."""
+    solid = np.zeros(GRID.num_gridpoints, dtype=bool)
+    solid[[20, 30]], solid[30:, 10] = True, True
+    solid[8:12, 5:9] = True  # and an obstacle in the first region
+    nodes = {(2, 3): 1e16, (15, 18): 1e18, (18, 2): 1e17, (22, 4): 3e16, (28, 15): 5e17}
+    nodes[35, 4] = 2e17
+    x, y = GRID.axes
+    probes = [Probe("density", (x[i], y[j]), v) for (i, j), v in nodes.items()]
+    values = fill_probes(GRID, probes, solid=solid, method=method)
+
+    matrix = _graph_laplacian(~solid, GRID.spacing)
+    if method == "biharmonic":
+        matrix = matrix.T @ matrix
+    fixed = np.zeros(solid.shape, dtype=bool)
+    target = np.zeros(solid.shape)
+    for node, value in nodes.items():
+        fixed[node], target[node] = True, math.log(value)
+    unreached = solid.copy()
+    unreached[31:, 11:] = True
+    free = ~(unreached | fixed).ravel()
+    b = -(matrix @ target.ravel())[free]
+    expected = target.ravel()
+    expected[free] = scipy.sparse.linalg.spsolve(matrix[free][:, free].tocsc(), b)
+    expected = np.exp(expected.reshape(solid.shape))
+    assert np.all(np.isnan(values[unreached]))
+    np.testing.assert_allclose(
+        values[~unreached], expected[~unreached], rtol=1e-5, atol=0
+    )
+    np.testing.assert_allclose(values[31:, :10], 2e17, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("method", ["biharmonic", "harmonic"])
+def test_build_with_a_wall_agrees_with_a_general_sparse_solve(method):
+    positions = [(0.02, 0.02), (0.08, 0.03), (0.05, 0.04)]
+    probes = [
+        *probes_at("density", positions, [1e16, 1e18, 1e17]),
+        *probes_at("electron_temperature", positions, [2.0, 5.0, 3.0]),
+        *probes_at("ion_temperature", positions, [0.5, 1.0, 0.2]),
+    ]
+    bulk = Background.build(GRID, probes, [Wall(HalfSpace(0.011))], method=method).bulk
+    solid = np.zeros(GRID.num_gridpoints, dtype=bool)
+    solid[:5] = True
+    matrix = _graph_laplacian(~solid, GRID.spacing)
+    if method == "biharmonic":
+        matrix = matrix.T @ matrix
+    for quantity in ("density", "electron_temperature", "ion_temperature"):
+        target = np.zeros(solid.shape)
+        fixed = np.zeros(solid.shape, dtype=bool)
+        for p in probes:
+            if p.quantity == quantity:
+                node = GRID.nearest_node(p.position)
+                fixed[node], target[node] = True, math.log(p.value)
+        free = ~(solid | fixed).ravel()
+        expected = target.ravel()
+        b = -(matrix @ expected)[free]
+        expected[free] = scipy.sparse.linalg.spsolve(matrix[free][:, free].tocsc(), b)
+        expected = np.exp(expected.reshape(solid.shape))
+        assert np.all(np.isnan(bulk[quantity][solid]))
+        np.testing.assert_allclose(
+            bulk[quantity][~solid], expected[~solid], rtol=1e-5, atol=0
+        )
+
+
+def flat_probes(aspect):
+    positions = [(0.1, 0.2 / aspect), (0.9, 0.8 / aspect), (0.5, 0.5 / aspect)]
+    return probes_at("q", positions, [1.0, 3.0, 2.0])
+
+
+@pytest.mark.parametrize("aspect", [1.0, 100.0])
+def test_biharmonic_fill_of_flat_cells_is_a_least_squares_solution(aspect):
+    """``min |L u|`` solved by QR, whose round-off is that of ``L``, not ``L^2``."""
+    grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (21, 21))
+    probes = flat_probes(aspect)
+    laplacian = _graph_laplacian(np.ones((21, 21), dtype=bool), grid.spacing).toarray()
+    expected = np.zeros((21, 21))
+    fixed = np.zeros((21, 21), dtype=bool)
+    for p in probes:
+        node = grid.nearest_node(p.position)
+        fixed[node], expected[node] = True, p.value
+    free, u = ~fixed.ravel(), expected.ravel()
+    u[free] = np.linalg.lstsq(laplacian[:, free], -(laplacian @ u), rcond=None)[0]
+    values = fill_probes(grid, probes, log=False)
+    np.testing.assert_allclose(values.ravel(), u, rtol=0, atol=1e-9)
+
+
+@pytest.mark.parametrize("aspect", [10.0**k for k in range(4, 10)])
+def test_biharmonic_fill_that_round_off_spoils_is_refused(aspect):
+    """Up to ratios where the factorization is exactly singular."""
+    grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (21, 21))
+    with pytest.raises(ValueError, match="round-off spoils the biharmonic.*'harmonic'"):
+        fill_probes(grid, flat_probes(aspect), log=False)
+
+
+@pytest.mark.parametrize("aspect", [10.0**k for k in range(4, 11)])
+@pytest.mark.parametrize("nodes", [21, 161])
+def test_harmonic_fill_of_very_flat_cells(aspect, nodes):
+    """Uniform across the flat box, so linear in x between the probes, or refused."""
+    grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (nodes, nodes))
+    expected = np.interp(grid.axes[0], [0.1, 0.5, 0.9], [1.0, 2.0, 3.0])
+    try:
+        values = fill_probes(grid, flat_probes(aspect), log=False, method="harmonic")
+    except ValueError as error:
+        assert aspect > 1e5
+        assert "round-off spoils the harmonic" in str(error)
+        assert "method=" not in str(error)
+    else:
+        assert aspect < 1e10
+        # the box of finite flatness differs from the limit by up to 0.013 / aspect
+        assert np.max(np.abs(values.T - expected)) < 0.02 / aspect + 1e-9
+
+
+def test_biharmonic_fill_around_a_wall_is_right_or_refused():
+    """Flat cells with a slit wall, against a QR solve of ``min |L u|``."""
+    solid = np.zeros((6, 5), dtype=bool)
+    solid[3, 1:] = True
+    nodes = {(0, 1): 2.9, (1, 4): 1.8, (5, 3): 2.2, (4, 0): 2.6}
+    refused = 0
+    for aspect in np.linspace(500.0, 6000.0, 60):
+        grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (6, 5))
+        x, y = grid.axes
+        probes = [Probe("q", (x[i], y[j]), v) for (i, j), v in nodes.items()]
+        laplacian = _graph_laplacian(~solid, grid.spacing).toarray()
+        fixed, u = solid.copy(), np.zeros((6, 5))
+        for node, value in nodes.items():
+            fixed[node], u[node] = True, value
+        free, u = ~fixed.ravel(), u.ravel()
+        u[free] = np.linalg.lstsq(laplacian[:, free], -(laplacian @ u), rcond=None)[0]
+        try:
+            values = fill_probes(grid, probes, solid=solid, log=False).ravel()
+        except ValueError:
+            refused += 1
+            continue
+        assert np.max(np.abs(values - u)[free]) < 1e-6
+    assert 0 < refused < 60
+
+
+def test_biharmonic_fill_is_right_or_refused():
+    """Around the ratio where round-off takes over; flat cells tend to the 1D fill."""
+    refused = 0
+    for aspect in np.logspace(3.3, 4.0, 15):
+        grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (17, 17))
+        probes = flat_probes(aspect)
+        line = [Probe("q", p.position[:1], p.value) for p in probes]
+        expected = fill_probes(UniformGrid((0.0,), (1.0,), (17,)), line, log=False)
+        try:
+            values = fill_probes(grid, probes, log=False)
+        except ValueError:
+            refused += 1
+            continue
+        assert np.max(np.abs(values.T - expected)) < 1e-5
+    assert 0 < refused < 15
 
 
 def test_floating_sheath_drop_hydrogen():
