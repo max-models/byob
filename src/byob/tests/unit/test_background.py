@@ -205,12 +205,26 @@ def test_biharmonic_fill_of_flat_cells_is_a_least_squares_solution(aspect):
     np.testing.assert_allclose(values.ravel(), u, rtol=0, atol=1e-9)
 
 
-def test_fill_that_round_off_spoils_is_refused():
-    grid = UniformGrid((0.0, 0.0), (1.0, 1e-4), (41, 41))
-    with pytest.raises(ValueError, match="does not converge"):
-        fill_probes(grid, flat_probes(1e4))
-    values = fill_probes(grid, flat_probes(1e4), method="harmonic")
-    assert 1.0 - 1e-9 <= values.min() < values.max() <= 3.0 + 1e-9
+@pytest.mark.parametrize(
+    ("method", "aspect"),
+    [("biharmonic", 10.0**k) for k in range(4, 10)]
+    + [("harmonic", 10.0**k) for k in range(6, 10)],
+)
+def test_fill_that_round_off_spoils_is_refused(method, aspect):
+    """Up to ratios where the factorization is exactly singular."""
+    grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (21, 21))
+    with pytest.raises(ValueError, match=f"round-off spoils the {method}") as error:
+        fill_probes(grid, flat_probes(aspect), log=False, method=method)
+    assert ("method='harmonic'" in str(error.value)) == (method == "biharmonic")
+
+
+@pytest.mark.parametrize("aspect", [1e4, 1e5])
+def test_harmonic_fill_of_very_flat_cells(aspect):
+    """Uniform across the flat box, so linear in x between the probes."""
+    grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (21, 21))
+    values = fill_probes(grid, flat_probes(aspect), log=False, method="harmonic")
+    expected = np.interp(grid.axes[0], [0.1, 0.5, 0.9], [1.0, 2.0, 3.0])
+    np.testing.assert_allclose(values.T, np.tile(expected, (21, 1)), rtol=0, atol=2e-5)
 
 
 def test_floating_sheath_drop_hydrogen():
