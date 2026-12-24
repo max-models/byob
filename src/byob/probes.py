@@ -122,11 +122,14 @@ def _probe_node(grid: UniformGrid, probe: Probe) -> tuple[int, ...]:
     return grid.nearest_node(probe.position)
 
 
-def _graph_laplacian(active: np.ndarray, spacing: np.ndarray) -> sparse.csr_array:
-    """Return the Laplacian of the grid graph that links neighbouring active nodes.
+def _graph_links(
+    active: np.ndarray, spacing: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the links of the grid graph: both flat node indices and the weight.
 
-    A link along an axis weighs ``1/spacing**2``. Links to inactive nodes and
-    across the domain boundary are dropped, a zero-gradient condition there.
+    Neighbouring active nodes are linked; a link along an axis weighs
+    ``1/spacing**2``. Links to inactive nodes and across the domain boundary are
+    dropped, a zero-gradient condition there.
     """
     shape = active.shape
     index = np.arange(active.size).reshape(shape)
@@ -139,7 +142,12 @@ def _graph_laplacian(active: np.ndarray, spacing: np.ndarray) -> sparse.csr_arra
         rows.append(index[tuple(lo)][both])
         cols.append(index[tuple(hi)][both])
         weights.append(np.full(int(both.sum()), spacing[axis] ** -2))
-    i, j, w = np.concatenate(rows), np.concatenate(cols), np.concatenate(weights)
+    return np.concatenate(rows), np.concatenate(cols), np.concatenate(weights)
+
+
+def _graph_laplacian(active: np.ndarray, spacing: np.ndarray) -> sparse.csr_array:
+    """Return the Laplacian of the grid graph of `_graph_links`."""
+    i, j, w = _graph_links(active, spacing)
     adjacency = sparse.coo_array(
         (np.concatenate([w, w]), (np.concatenate([i, j]), np.concatenate([j, i]))),
         shape=(active.size, active.size),
@@ -176,6 +184,10 @@ class _ProbeFill:
         return _graph_laplacian(self.active, self.grid.spacing)
 
     @cached_property
+    def _links(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return _graph_links(self.active, self.grid.spacing)
+
+    @cached_property
     def _operator(self) -> sparse.csr_array:
         laplacian = self._laplacian
         return laplacian if self.method == "harmonic" else laplacian.T @ laplacian
@@ -196,28 +208,36 @@ class _ProbeFill:
             message += "; method='harmonic' stands far more"
         return ValueError(message)
 
+    def _apply_laplacian(self, values: np.ndarray) -> np.ndarray:
+        """Return ``L u`` from the differences across the links.
+
+        On flat cells the products of the matrix with ``u`` cancel to many digits;
+        the differences do not.
+        """
+        i, j, w = self._links
+        flow = w * (values[i] - values[j])
+        size = values.size
+        return np.bincount(i, flow, size) - np.bincount(j, flow, size)
+
     def _solve(
         self, solver: scipy.sparse.linalg.SuperLU, values: np.ndarray, free: np.ndarray
     ) -> np.ndarray:
         """Return the free values for the given fixed ones, zero at the free nodes.
 
-        The biharmonic solution is corrected with its residual, which removes the
-        round-off of the ill-conditioned matrix. The harmonic one needs no
-        correction: elimination on the matrix of a graph Laplacian is accurate.
+        Starts from zero and corrects with the residual until the correction is
+        small, which removes the round-off of the ill-conditioned matrix.
         """
-        if self.method == "harmonic":
-            return solver.solve(-(self._laplacian @ values)[free])
-        laplacian = self._laplacian
         values = values.copy()
         scale = np.max(np.abs(values))
         for step in range(10):
-            # L (L u) loses far fewer digits than (L L) u, whose entries are products
-            residual = laplacian.T @ (laplacian @ values)
+            residual = self._apply_laplacian(values)
+            if self.method == "biharmonic":
+                residual = self._apply_laplacian(residual)
             correction = solver.solve(residual[free])
             values[free] -= correction
             if step > 0 and not np.max(np.abs(correction)) > 1e-8 * scale:
-                break  # also at NaN
-        return values[free]
+                return values[free]  # also at NaN, from a NaN probe
+        raise self._round_off_error()
 
     def _factorize(self, free: np.ndarray) -> scipy.sparse.linalg.SuperLU:
         """Return the factorization of the symmetric positive definite free block.
@@ -242,9 +262,7 @@ class _ProbeFill:
             except RuntimeError as error:  # "Factor is exactly singular"
                 raise self._round_off_error() from error
             uniform = self._solve(solver, np.where(free, 0.0, 1.0), free)
-            # refined, a good solution is far below 1e-6; a harmonic one is not refined
-            tolerance = 1e-4 if self.method == "harmonic" else 1e-6
-            if not np.max(np.abs(uniform - 1.0)) < tolerance:
+            if not np.max(np.abs(uniform - 1.0)) < 1e-6:
                 raise self._round_off_error()
             self._factorized, self._factorization = free, solver
         return self._factorization
@@ -320,9 +338,9 @@ def _fill_probes_problem() -> ConvergenceProblem:
         r"harmonic: a weighted mean of the neighbours, no overshoot (discrete maximum principle), a logarithmic cusp at a point probe in 2D and 3D",
         r"biharmonic (default): a discrete thin-plate spline, smooth through the probes, small overshoots possible between them",
         r"`log` (default) interpolates $\ln Q$, so positive quantities stay positive; wall nodes and regions without a probe are NaN",
-        r"$M_{UU}$ is symmetric positive definite and is factorized directly (`scipy.sparse.linalg.splu`, symmetric mode, minimum-degree ordering); the biharmonic solution is refined with the residual $L^{\mathsf T}(L u)$ until the correction is below $10^{-8}$; `Background.build` factorizes once for all quantities with the same probe nodes",
+        r"$M_{UU}$ is symmetric positive definite and is factorized directly (`scipy.sparse.linalg.splu`, symmetric mode, minimum-degree ordering) and refined with the residual, formed from the differences across the links, until the correction is below $10^{-8}$; `Background.build` factorizes once for all quantities with the same probe nodes",
         r"a connected region with one probe node takes the value of the probe, without a solve",
-        r"the condition number grows with the fourth power of the ratio of the spacings and of the nodes per axis (biharmonic; the square for harmonic); a matrix whose solution for equal probe values is not uniform to $10^{-6}$ (harmonic: $10^{-4}$) raises a `ValueError`: a ratio of the order of $10^3$ for biharmonic, above $10^5$ for harmonic",
+        r"the condition number grows with the fourth power of the ratio of the spacings and of the nodes per axis (biharmonic; the square for harmonic); where the refinement does not converge, or equal probe values do not give a uniform fill, a `ValueError` is raised. Up to 401 x 401 nodes, spacings that differ by a factor of 100 (biharmonic) or $10^5$ (harmonic) are solved",
         r"the order is that of the biharmonic fill in 1D, against the cubic spline through the probes with zero slope at the domain ends",
     ),
     problem=_fill_probes_problem,
@@ -347,8 +365,8 @@ def fill_probes(
     interpolated, which keeps positive quantities positive. A single probe gives
     a uniform field. Every connected region of non-solid nodes needs a probe,
     otherwise it is set to NaN. A probe inside a wall or outside the bounds of
-    ``grid`` raises a `ValueError`, and so does a fill that round-off spoils: for
-    ``"biharmonic"`` on cells of the order of 1000 times longer than wide or on
-    lines of tens of thousands of nodes, for ``"harmonic"`` far beyond that.
+    ``grid`` raises a `ValueError`, and so does a fill that round-off spoils: a
+    ``"biharmonic"`` one on cells some hundred times longer than wide or on lines
+    of tens of thousands of nodes, a ``"harmonic"`` one far beyond that.
     """
     return _ProbeFill(grid, solid, method).fill(probes, log=log)

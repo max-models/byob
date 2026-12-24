@@ -205,26 +205,55 @@ def test_biharmonic_fill_of_flat_cells_is_a_least_squares_solution(aspect):
     np.testing.assert_allclose(values.ravel(), u, rtol=0, atol=1e-9)
 
 
-@pytest.mark.parametrize(
-    ("method", "aspect"),
-    [("biharmonic", 10.0**k) for k in range(4, 10)]
-    + [("harmonic", 10.0**k) for k in range(6, 10)],
-)
-def test_fill_that_round_off_spoils_is_refused(method, aspect):
+@pytest.mark.parametrize("aspect", [10.0**k for k in range(4, 10)])
+def test_biharmonic_fill_that_round_off_spoils_is_refused(aspect):
     """Up to ratios where the factorization is exactly singular."""
     grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (21, 21))
-    with pytest.raises(ValueError, match=f"round-off spoils the {method}") as error:
-        fill_probes(grid, flat_probes(aspect), log=False, method=method)
-    assert ("method='harmonic'" in str(error.value)) == (method == "biharmonic")
+    with pytest.raises(ValueError, match="round-off spoils the biharmonic.*'harmonic'"):
+        fill_probes(grid, flat_probes(aspect), log=False)
 
 
-@pytest.mark.parametrize("aspect", [1e4, 1e5])
-def test_harmonic_fill_of_very_flat_cells(aspect):
-    """Uniform across the flat box, so linear in x between the probes."""
-    grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (21, 21))
-    values = fill_probes(grid, flat_probes(aspect), log=False, method="harmonic")
+@pytest.mark.parametrize("aspect", [10.0**k for k in range(4, 11)])
+@pytest.mark.parametrize("nodes", [21, 161])
+def test_harmonic_fill_of_very_flat_cells(aspect, nodes):
+    """Uniform across the flat box, so linear in x between the probes, or refused."""
+    grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (nodes, nodes))
     expected = np.interp(grid.axes[0], [0.1, 0.5, 0.9], [1.0, 2.0, 3.0])
-    np.testing.assert_allclose(values.T, np.tile(expected, (21, 1)), rtol=0, atol=2e-5)
+    try:
+        values = fill_probes(grid, flat_probes(aspect), log=False, method="harmonic")
+    except ValueError as error:
+        assert aspect > 1e5
+        assert "round-off spoils the harmonic" in str(error)
+        assert "method=" not in str(error)
+    else:
+        assert aspect < 1e10
+        # the box of finite flatness differs from the limit by up to 0.013 / aspect
+        assert np.max(np.abs(values.T - expected)) < 0.02 / aspect + 1e-9
+
+
+def test_biharmonic_fill_around_a_wall_is_right_or_refused():
+    """Flat cells with a slit wall, against a QR solve of ``min |L u|``."""
+    solid = np.zeros((6, 5), dtype=bool)
+    solid[3, 1:] = True
+    nodes = {(0, 1): 2.9, (1, 4): 1.8, (5, 3): 2.2, (4, 0): 2.6}
+    refused = 0
+    for aspect in np.linspace(500.0, 6000.0, 60):
+        grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (6, 5))
+        x, y = grid.axes
+        probes = [Probe("q", (x[i], y[j]), v) for (i, j), v in nodes.items()]
+        laplacian = _graph_laplacian(~solid, grid.spacing).toarray()
+        fixed, u = solid.copy(), np.zeros((6, 5))
+        for node, value in nodes.items():
+            fixed[node], u[node] = True, value
+        free, u = ~fixed.ravel(), u.ravel()
+        u[free] = np.linalg.lstsq(laplacian[:, free], -(laplacian @ u), rcond=None)[0]
+        try:
+            values = fill_probes(grid, probes, solid=solid, log=False).ravel()
+        except ValueError:
+            refused += 1
+            continue
+        assert np.max(np.abs(values - u)[free]) < 1e-6
+    assert 0 < refused < 60
 
 
 def test_biharmonic_fill_is_right_or_refused():
