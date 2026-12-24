@@ -26,7 +26,7 @@ from plasmacoll.constants import PROTON_MASS
 from scipy.ndimage import distance_transform_edt
 
 from byob._profiling import PROFILE_TAGS
-from byob.probes import Probe, UniformGrid, _probe_node, fill_probes
+from byob.probes import Probe, UniformGrid, _probe_node, _ProbeFill, fill_probes
 from byob.sheath import PlasmaState, Wall, debye_length, wall_layer
 
 __all__ = ["Background", "FieldProfile"]
@@ -238,12 +238,17 @@ class Background:
             solid |= wall.distance(points) < 0
         solid = solid.reshape(grid.num_gridpoints)
 
-        bulk = {}
+        fill = _ProbeFill(grid, solid, method)
+        selected, nodes = {}, {}
         for quantity in _BULK[:3]:
-            selected = [p for p in probes if p.quantity == quantity]
-            if not selected:
+            selected[quantity] = [p for p in probes if p.quantity == quantity]
+            if not selected[quantity]:
                 raise ValueError(f"no {quantity!r} probe")
-            bulk[quantity] = fill_probes(grid, selected, solid=solid, method=method)
+            nodes[quantity] = sorted({_probe_node(grid, p) for p in selected[quantity]})
+        bulk = dict.fromkeys(selected)
+        # quantities with the same probe nodes follow each other: one factorization
+        for quantity in sorted(selected, key=nodes.get):
+            bulk[quantity] = fill.fill(selected[quantity])
 
         n, te = bulk["density"], bulk["electron_temperature"]
         for probe, node in zip(anchors, anchor_nodes, strict=True):
