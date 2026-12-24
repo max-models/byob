@@ -227,6 +227,23 @@ def test_harmonic_fill_of_very_flat_cells(aspect):
     np.testing.assert_allclose(values.T, np.tile(expected, (21, 1)), rtol=0, atol=2e-5)
 
 
+def test_biharmonic_fill_is_right_or_refused():
+    """Around the ratio where round-off takes over; flat cells tend to the 1D fill."""
+    refused = 0
+    for aspect in np.logspace(3.3, 4.0, 15):
+        grid = UniformGrid((0.0, 0.0), (1.0, 1.0 / aspect), (17, 17))
+        probes = flat_probes(aspect)
+        line = [Probe("q", p.position[:1], p.value) for p in probes]
+        expected = fill_probes(UniformGrid((0.0,), (1.0,), (17,)), line, log=False)
+        try:
+            values = fill_probes(grid, probes, log=False)
+        except ValueError:
+            refused += 1
+            continue
+        assert np.max(np.abs(values.T - expected)) < 1e-5
+    assert 0 < refused < 15
+
+
 def test_floating_sheath_drop_hydrogen():
     bulk = PlasmaState(
         np.array([1e17]), np.array([2.0]), np.array([0.0]), np.array([0.0])

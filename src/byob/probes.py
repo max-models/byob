@@ -187,36 +187,6 @@ class _ProbeFill:
             self._laplacian != 0, directed=False
         )[1]
 
-    def _factorize(self, free: np.ndarray) -> scipy.sparse.linalg.SuperLU:
-        """Return the factorization of the symmetric positive definite free block.
-
-        Only the last one is kept: in 3D each takes hundreds of MB. It is tried on
-        equal probe values, whose fill is that value everywhere: on a matrix that is
-        singular in double precision the solution misses it.
-        """
-        if (
-            self._factorization is None
-            or self._factorized is None
-            or not np.array_equal(free, self._factorized)
-        ):
-            self._factorized = self._factorization = None
-            try:
-                solver = scipy.sparse.linalg.splu(
-                    self._operator[free][:, free].tocsc(),
-                    permc_spec="MMD_AT_PLUS_A",
-                    diag_pivot_thresh=0.0,
-                    options={"SymmetricMode": True},
-                )
-            except RuntimeError as error:  # "Factor is exactly singular"
-                raise self._round_off_error() from error
-            uniform = self._solve(solver, np.where(free, 0.0, 1.0), free)
-            # refined, a good solution is far below 1e-6; a harmonic one is not refined
-            tolerance = 1e-4 if self.method == "harmonic" else 1e-6
-            if not np.max(np.abs(uniform - 1.0)) < tolerance:
-                raise self._round_off_error()
-            self._factorized, self._factorization = free, solver
-        return self._factorization
-
     def _round_off_error(self) -> ValueError:
         message = (
             f"round-off spoils the {self.method} interpolation: the grid spacings "
@@ -248,6 +218,36 @@ class _ProbeFill:
             if step > 0 and not np.max(np.abs(correction)) > 1e-8 * scale:
                 break  # also at NaN
         return values[free]
+
+    def _factorize(self, free: np.ndarray) -> scipy.sparse.linalg.SuperLU:
+        """Return the factorization of the symmetric positive definite free block.
+
+        Only the last one is kept: in 3D each takes hundreds of MB. It is tried on
+        equal probe values, whose fill is that value everywhere: on a matrix that is
+        singular in double precision the solution misses it.
+        """
+        if (
+            self._factorization is None
+            or self._factorized is None
+            or not np.array_equal(free, self._factorized)
+        ):
+            self._factorized = self._factorization = None
+            try:
+                solver = scipy.sparse.linalg.splu(
+                    self._operator[free][:, free].tocsc(),
+                    permc_spec="MMD_AT_PLUS_A",
+                    diag_pivot_thresh=0.0,
+                    options={"SymmetricMode": True},
+                )
+            except RuntimeError as error:  # "Factor is exactly singular"
+                raise self._round_off_error() from error
+            uniform = self._solve(solver, np.where(free, 0.0, 1.0), free)
+            # refined, a good solution is far below 1e-6; a harmonic one is not refined
+            tolerance = 1e-4 if self.method == "harmonic" else 1e-6
+            if not np.max(np.abs(uniform - 1.0)) < tolerance:
+                raise self._round_off_error()
+            self._factorized, self._factorization = free, solver
+        return self._factorization
 
     @sp.profile("byob.fill_probes", tags=PROFILE_TAGS)
     def fill(self, probes: Sequence[Probe], *, log: bool = True) -> np.ndarray:
