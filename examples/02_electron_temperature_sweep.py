@@ -20,7 +20,7 @@ wall = Wall(Rectangle((-0.01, 0.01), (0.02, 0.04)))
 centre = (0.025, 0.01)
 density = 1e17
 
-fig, (ax_si, ax_norm) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
+fig, (ax_si, ax_norm) = plt.subplots(2, 1, figsize=(6.4, 7), layout="constrained")
 for te in (1.0, 3.0, 10.0, 30.0):
     probes = [
         Probe("density", centre, density),

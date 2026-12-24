@@ -30,7 +30,10 @@ maps = background.sample(resolution=240)
 maps.electron_temperature.plasma.plot.slice(x="x", y="y", equal_aspect=True)
 
 line = background.sample(y=0.05, resolution=3000)
-fig, (ax_t, ax_phi) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
+fig, (ax_t, ax_phi) = plt.subplots(
+    2, 1, figsize=(6.4, 6.5), sharex=True, layout="constrained"
+)
 line.electron_temperature.plasma.plot.lineout(x="x", ax=ax_t)
 line.potential.plasma.plot.lineout(x="x", ax=ax_phi)
+ax_t.label_outer()
 plt.show()

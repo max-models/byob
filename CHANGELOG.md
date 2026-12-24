@@ -7,6 +7,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The figures of the examples and of the tutorial stack their panels in one column, so they read
+  on a phone.
 - `UniformGrid.from_simgeometry` is now `UniformGrid.from_grid`: the grid moved from simgeometry
   to mpiarray (`mpiarray.grid.Grid`).
 
