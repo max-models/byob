@@ -7,6 +7,8 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The figures of the examples and of the tutorial stack their panels in one column, so they read
+  on a phone.
 - `Background.build` and `fill_probes` are faster: the symmetric matrix of the interpolation is
   factorized as such, once for all quantities with probes on the same nodes, and a region with one
   probe node takes its value without a solve, so it is exactly uniform. The solution is refined, which

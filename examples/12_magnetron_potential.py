@@ -36,7 +36,7 @@ z = np.linspace(0.0, 0.014, 281)
 potential = magnetron.potential(r, z[:, None])
 thickness = magnetron.sheath_thickness(r)
 
-fig, (ax_map, ax_cut) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
+fig, (ax_map, ax_cut) = plt.subplots(2, 1, figsize=(6.4, 7.5), layout="constrained")
 mesh = ax_map.pcolormesh(r * 1e3, z * 1e3, potential, cmap="viridis", shading="auto")
 ax_map.plot(r * 1e3, thickness * 1e3, color="white", lw=1, label=r"$Z_{CS}(r)$")
 ax_map.axhline(magnetron.edge * 1e3, color="white", ls="--", lw=1, label=r"$Z_{IR}$")

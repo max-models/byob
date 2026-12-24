@@ -26,7 +26,9 @@ probes = [
 ]
 
 biases = np.array([-10.0, -50.0, -200.0, -1000.0])
-fig, (ax_phi, ax_n) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
+fig, (ax_phi, ax_n) = plt.subplots(
+    2, 1, figsize=(6.4, 7), sharex=True, layout="constrained"
+)
 for bias in biases:
     background = Background.build(grid, probes, [Wall(shape, "biased", bias)])
     line = background.sample(x=np.linspace(0, 6e-3, 800), y=0.01)
@@ -36,6 +38,7 @@ for bias in biases:
 ax_phi.legend(frameon=False, title="bias")
 ax_n.set_yscale("log")
 ax_n.set_title("electron density")
+ax_phi.label_outer()
 
 edge = 1e17 * np.exp(-0.5)
 drops = np.geomspace(1, 3000, 100)
