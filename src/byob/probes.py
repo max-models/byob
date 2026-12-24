@@ -92,11 +92,33 @@ class UniformGrid:
         return np.stack([m.ravel() for m in mesh])
 
     def nearest_node(self, position: Sequence[float]) -> tuple[int, ...]:
-        """Return the index of the node nearest to ``position``."""
+        """Return the index of the node nearest to ``position``.
+
+        A position outside the grid gets the nearest edge node.
+        """
         index = np.rint(
             (np.asarray(position) - np.array(self.lower_bound)) / self.spacing
         ).astype(int)
         return tuple(np.clip(index, 0, np.array(self.num_gridpoints) - 1).tolist())
+
+
+def _probe_node(grid: UniformGrid, probe: Probe) -> tuple[int, ...]:
+    """Return the node nearest to ``probe``, which must lie within the grid bounds."""
+    position = np.asarray(probe.position, dtype=float)
+    if position.shape != (grid.ndim,):
+        raise ValueError(
+            f"{probe.quantity!r} probe at {probe.position} needs {grid.ndim} "
+            f"components, one per dimension of the grid"
+        )
+    lower, upper = np.array(grid.lower_bound), np.array(grid.upper_bound)
+    # a millionth of a cell: a position on a bound may be outside by rounding
+    slack = 1e-6 * (upper - lower) / np.maximum(np.array(grid.num_gridpoints) - 1, 1)
+    if not np.all((position >= lower - slack) & (position <= upper + slack)):
+        raise ValueError(
+            f"{probe.quantity!r} probe at {probe.position} lies outside the grid, "
+            f"from {grid.lower_bound} to {grid.upper_bound} (in m)"
+        )
+    return grid.nearest_node(probe.position)
 
 
 def _graph_laplacian(active: np.ndarray, spacing: np.ndarray) -> sparse.csr_array:
@@ -156,7 +178,7 @@ def _fill_probes_problem() -> ConvergenceProblem:
     },
     order=1,
     assumptions=(
-        r"$F$ the probe nodes (each probe snapped to its nearest node; the later of two on one node wins), $U$ the free nodes: active and connected to a probe",
+        r"$F$ the probe nodes (each probe snapped to its nearest node; the later of two on one node wins; one outside the grid or on a wall node is refused), $U$ the free nodes: active and connected to a probe",
         r"links to wall nodes and across the domain boundary dropped: zero gradient there, a mirror node with the same value",
         r"harmonic: a weighted mean of the neighbours, no overshoot (discrete maximum principle), a logarithmic cusp at a point probe in 2D and 3D",
         r"biharmonic (default): a discrete thin-plate spline, smooth through the probes, small overshoots possible between them",
@@ -186,7 +208,8 @@ def fill_probes(
     of the solve and set to NaN. With ``log`` the logarithm of the values is
     interpolated, which keeps positive quantities positive. A single probe gives
     a uniform field. Every connected region of non-solid nodes needs a probe,
-    otherwise it is set to NaN.
+    otherwise it is set to NaN. A probe inside a wall or outside the bounds of
+    ``grid`` raises a `ValueError`.
     """
     if not probes:
         raise ValueError("need at least one probe")
@@ -201,7 +224,7 @@ def fill_probes(
     fixed = np.zeros(active.size, dtype=bool)
     target = np.zeros(active.size)
     for probe, value in zip(probes, values, strict=True):
-        flat = np.ravel_multi_index(grid.nearest_node(probe.position), shape)
+        flat = np.ravel_multi_index(_probe_node(grid, probe), shape)
         if not active.ravel()[flat]:
             raise ValueError(f"probe at {probe.position} lies inside a wall")
         fixed[flat], target[flat] = True, value

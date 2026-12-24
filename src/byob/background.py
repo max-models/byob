@@ -26,7 +26,7 @@ from plasmacoll.constants import PROTON_MASS
 from scipy.ndimage import distance_transform_edt
 
 from byob._profiling import PROFILE_TAGS
-from byob.probes import Probe, UniformGrid, fill_probes
+from byob.probes import Probe, UniformGrid, _probe_node, fill_probes
 from byob.sheath import PlasmaState, Wall, debye_length, wall_layer
 
 __all__ = ["Background", "FieldProfile"]
@@ -192,7 +192,7 @@ class Background:
             r"$n$, $T_e$ and $T_i$ filled from their probes, solid nodes left out (`fill_probes`)",
             r"$n_\mathrm{ref}$ at the node nearest the first `potential` probe and $\phi_\mathrm{ref}$ its value (further potential probes ignored); without one, the node of largest density and $\phi_\mathrm{ref} = 0$",
             r"the local $T_{e,k}$ multiplies the logarithm: exact for a uniform $T_e$ only",
-            r"a `potential` probe on a wall node makes $\phi$ NaN everywhere",
+            r"a probe of another quantity, outside the grid or on a wall node is refused, and so is a `potential` probe in a region without a `density` probe",
         ),
         references=(
             "[Lieberman and Lichtenberg, Principles of Plasma Discharges and Materials Processing, 2nd ed. (Wiley, 2005)](https://doi.org/10.1002/0471724254), ch. 6",
@@ -216,10 +216,22 @@ class Background:
         Probes of ``density``, ``electron_temperature`` and ``ion_temperature``
         are required (one each is a uniform plasma). A ``potential`` probe fixes
         the plasma potential at its node; without one, it is zero where the
-        density is largest. The presheath decays over ``presheath_debye_lengths``
+        density is largest. A probe of any other quantity, outside the bounds of
+        ``grid`` or inside a wall raises a `ValueError`, and so does a
+        ``potential`` probe in a region that no ``density`` probe reaches. The
+        presheath decays over ``presheath_debye_lengths``
         Debye lengths of the bulk. ``method`` picks the interpolation, see
         `byob.probes.fill_probes`.
         """
+        for probe in probes:
+            if probe.quantity not in _BULK:
+                raise ValueError(
+                    f"unknown probe quantity {probe.quantity!r}, expected one of "
+                    + ", ".join(repr(q) for q in _BULK)
+                )
+        anchors = [p for p in probes if p.quantity == "potential"]
+        anchor_nodes = [_probe_node(grid, p) for p in anchors]
+
         points = grid.points().T
         solid = np.zeros(points.shape[0], dtype=bool)
         for wall in walls:
@@ -234,9 +246,14 @@ class Background:
             bulk[quantity] = fill_probes(grid, selected, solid=solid, method=method)
 
         n, te = bulk["density"], bulk["electron_temperature"]
-        anchors = [p for p in probes if p.quantity == "potential"]
+        for probe, node in zip(anchors, anchor_nodes, strict=True):
+            if np.isnan(n[node]):
+                raise ValueError(
+                    f"'potential' probe at {probe.position} lies inside a wall or in "
+                    "a region without a 'density' probe"
+                )
         if anchors:
-            node = grid.nearest_node(anchors[0].position)
+            node = anchor_nodes[0]
             phi_ref = anchors[0].value
         else:
             node = np.unravel_index(np.nanargmax(n), n.shape)
