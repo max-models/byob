@@ -127,6 +127,80 @@ def test_fill_probes_rejects_bad_probes():
         Background.build(GRID, uniform_probes()[:2])
 
 
+def test_wall_rejects_unknown_kind():
+    for kind in ("Floating", "grounded", None):
+        with pytest.raises(ValueError, match="'floating' or 'biased'"):
+            Wall(HalfSpace(0.01), kind=kind)
+
+
+OUTSIDE = [(5.0, 2.5), (-0.001, 0.025), (0.05, 0.051), (math.nan, 0.025)]
+
+
+@pytest.mark.parametrize("position", OUTSIDE)
+def test_fill_probes_rejects_a_probe_outside_the_grid(position):
+    with pytest.raises(ValueError, match="outside the grid") as error:
+        fill_probes(GRID, [Probe("density", position, 1e17)])
+    assert str(position) in str(error.value)
+
+
+@pytest.mark.parametrize("position", OUTSIDE)
+@pytest.mark.parametrize("quantity", ["density", "potential"])
+def test_build_rejects_a_probe_outside_the_grid(quantity, position):
+    probes = [*uniform_probes(), Probe(quantity, position, 1.0)]
+    with pytest.raises(ValueError, match=f"{quantity}.*outside the grid"):
+        Background.build(GRID, probes)
+
+
+def test_probe_on_a_bound_is_accepted_despite_rounding():
+    rounding = 1e-9 * GRID.spacing
+    lower = tuple(np.array(GRID.lower_bound) - rounding)
+    upper = tuple(np.array(GRID.upper_bound) + rounding)
+    probes = [Probe("density", lower, 1e16), Probe("density", upper, 1e18)]
+    values = fill_probes(GRID, probes)
+    assert values[0, 0] == pytest.approx(1e16)
+    assert values[-1, -1] == pytest.approx(1e18)
+    just_outside = (GRID.upper_bound[0] + 1e-3 * GRID.spacing[0], 0.025)
+    with pytest.raises(ValueError, match="outside the grid"):
+        fill_probes(GRID, [Probe("density", just_outside, 1e17)])
+
+
+@pytest.mark.parametrize("position", [(0.05,), (0.05, 0.025, 0.0)])
+def test_probe_needs_one_component_per_dimension(position):
+    with pytest.raises(ValueError, match="needs 2 components"):
+        fill_probes(GRID, [Probe("density", position, 1e17)])
+    with pytest.raises(ValueError, match="needs 2 components"):
+        Background.build(GRID, [*uniform_probes(), Probe("potential", position, 1.0)])
+
+
+def test_build_rejects_an_unknown_quantity():
+    probe = Probe("plasma_potential", (0.05, 0.025), 30.0)
+    with pytest.raises(ValueError, match="'plasma_potential'.*'potential'"):
+        Background.build(GRID, [*uniform_probes(), probe])
+    assert np.allclose(fill_probes(GRID, [probe]), 30.0)  # takes any name
+
+
+class Slab:
+    """Solid for x0 < x < x1, splitting the domain."""
+
+    def __init__(self, x0, x1):
+        self.x0, self.x1 = x0, x1
+
+    def signed_distance(self, points):
+        x = np.asarray(points)[0]
+        return np.maximum(self.x0 - x, x - self.x1)
+
+
+def test_build_rejects_a_potential_probe_without_density():
+    wall = Wall(Slab(0.06, 0.07))
+    for x in (0.065, 0.09):  # in the wall, in the region without a density probe
+        probes = [*uniform_probes(), Probe("potential", (x, 0.025), 30.0)]
+        with pytest.raises(ValueError, match="inside a wall or in a region without"):
+            Background.build(GRID, probes, [wall])
+    probes = [*uniform_probes(), Probe("potential", (0.02, 0.025), 30.0)]
+    potential = Background.build(GRID, probes, [wall]).bulk["potential"]
+    assert potential[8, 10] == pytest.approx(30.0)
+
+
 def test_uniform_grid_from_grid():
     class Grid:
         lower_bound, upper_bound, num_gridpoints = (0, 0), (0.1, 0.05), (41, 21)

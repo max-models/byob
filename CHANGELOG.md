@@ -12,6 +12,10 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Wrong input that gave a wrong field without a word is refused with a `ValueError`: a `Wall` whose
+  `kind` is not `"floating"` or `"biased"`, a probe outside the grid or with the wrong number of
+  components, an unknown quantity in `Background.build`, and a `potential` probe inside a wall or
+  in a region without a `density` probe (it made the potential NaN everywhere).
 - The docstrings use code spans instead of reST `:func:` roles, which the API pages show as
   text, and the `byob.sheath` docstring says that the layer uses the bulk state of the point
   itself, as the code does, not the state next to the wall.

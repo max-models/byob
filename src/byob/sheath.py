@@ -71,12 +71,20 @@ class Wall:
 
     A ``"floating"`` wall draws no net current. A ``"biased"`` wall sits at
     ``bias`` (V); if that is above the sheath edge potential, it gets no sheath,
-    since electron sheaths are not modelled.
+    since electron sheaths are not modelled. Any other ``kind`` raises a
+    `ValueError`.
     """
 
     shape: Any
     kind: Literal["floating", "biased"] = "floating"
     bias: float = 0.0
+
+    def __post_init__(self) -> None:
+        """Refuse an unknown ``kind``."""
+        if self.kind not in ("floating", "biased"):
+            raise ValueError(
+                f"wall kind must be 'floating' or 'biased', not {self.kind!r}"
+            )
 
     def distance(self, positions: np.ndarray) -> np.ndarray:
         """Return the signed distance of the ``(N, ndim)`` positions to the wall."""
