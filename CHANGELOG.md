@@ -9,6 +9,11 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The figures of the examples and of the tutorial stack their panels in one column, so they read
   on a phone.
+- `Background.build` and `fill_probes` are faster: the symmetric matrix of the interpolation is
+  factorized as such, once for all quantities with probes on the same nodes, and a region with one
+  probe node takes its value without a solve, so it is exactly uniform. The solution is refined, which
+  removes the round-off of fine grids and flat cells, and a fill that round-off spoils (biharmonic:
+  cells some hundred times longer than wide) raises a `ValueError` instead of returning noise.
 - `UniformGrid.from_simgeometry` is now `UniformGrid.from_grid`: the grid moved from simgeometry
   to mpiarray (`mpiarray.grid.Grid`).
 
