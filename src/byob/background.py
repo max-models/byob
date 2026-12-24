@@ -245,10 +245,10 @@ class Background:
             if not selected[quantity]:
                 raise ValueError(f"no {quantity!r} probe")
             nodes[quantity] = sorted({_probe_node(grid, p) for p in selected[quantity]})
-        bulk = dict.fromkeys(selected)
         # quantities with the same probe nodes follow each other: one factorization
-        for quantity in sorted(selected, key=nodes.get):
-            bulk[quantity] = fill.fill(selected[quantity])
+        order = sorted(selected, key=lambda quantity: nodes[quantity])
+        filled = {quantity: fill.fill(selected[quantity]) for quantity in order}
+        bulk = {quantity: filled[quantity] for quantity in _BULK[:3]}
 
         n, te = bulk["density"], bulk["electron_temperature"]
         for probe, node in zip(anchors, anchor_nodes, strict=True):

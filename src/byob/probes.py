@@ -217,6 +217,7 @@ class _ProbeFill:
         solver = self._factorize(free)
         values = values.copy()
         scale = np.max(np.abs(values))
+        size = np.inf
         for step in range(10):
             correction = solver.solve(self._apply(values)[free])
             values[free] -= correction
