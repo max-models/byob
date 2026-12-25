@@ -3,7 +3,7 @@
 `Background.build` interpolates the probed density and temperatures over a
 grid (`byob.probes.fill_probes`) and sets the bulk potential from the
 Boltzmann relation ``phi = phi_ref + Te ln(n / n_ref)``. The bulk is gathered at
-particle positions linearly by `mpifield.Field`'s compiled kernels; outside
+particle positions linearly by `patchwork.Field`'s compiled kernels; outside
 the grid it takes the value of the nearest edge. Sheaths and presheaths
 (`byob.sheath`) are added analytically at particle positions, so they stay
 sharp however coarse the grid.
@@ -21,7 +21,7 @@ from typing import Literal
 import numpy as np
 import scope_profiler as sp
 from methodcard import ConvergenceProblem, Rule, method
-from mpifield import Field
+from patchwork import Field
 from plasmacoll.constants import PROTON_MASS
 from scipy.ndimage import distance_transform_edt
 
@@ -329,7 +329,7 @@ class Background:
         },
         order=2,
         assumptions=(
-            r"multilinear gather by mpifield's compiled kernels; outside the grid the edge value",
+            r"multilinear gather by patchwork's compiled kernels; outside the grid the edge value",
             r"wall and unreached nodes take the nearest finite node first (Euclidean distance transform in index units)",
             r"the controlling wall, of lowest potential, is the nearest one away from corners and keeps $\phi$ continuous where presheaths overlap",
             r"`density` keeps the bulk value; the temperatures are unchanged by the layers",
@@ -365,7 +365,7 @@ class Background:
         assumptions=(
             r"the chain rule for $\phi = \phi_\mathrm{bulk} + f(d)$ with $n$, $T_e$, $\Delta\phi$ and $s$ held fixed: the bulk gradients inside the layer are left out",
             r"$d\phi/dd$ of the controlling wall (`wall_layer`); zero without walls, discontinuous at the sheath edge",
-            r"the bulk gradient by `mpifield.Field.gradient`, one-sided (first order) at the grid ends and using the filled values inside walls; gathered multilinearly",
+            r"the bulk gradient by `patchwork.Field.gradient`, one-sided (first order) at the grid ends and using the filled values inside walls; gathered multilinearly",
             r"the order is that of the bulk field of a smooth potential inside the grid",
         ),
         components=(wall_layer,),

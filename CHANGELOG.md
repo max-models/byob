@@ -7,6 +7,7 @@ format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `Field` comes from patchwork, which holds the fields of the former `mpifield` package.
 - The figures of the examples and of the tutorial stack their panels in one column, so they read
   on a phone.
 - `Background.build` and `fill_probes` are faster: the symmetric matrix of the interpolation is
