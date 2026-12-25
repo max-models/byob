@@ -23,7 +23,7 @@ classifiers = [
 # max-models packages come from their devel branches through [tool.uv.sources]
 dependencies = [
   "methodcard",
-  "patchwork-amr>=0.2.0",
+  "patchwork-amr>=0.3.0",
   "numpy",
   "plasmacoll",
   "scipy",
